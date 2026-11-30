@@ -253,4 +253,4 @@ Every commit helps something bloom.
 
 ## License
 
-AGPL-3.0-or-later. See [`./LICENSE`](./LICENSE).
+MIT. See [`./LICENSE`](./LICENSE).
