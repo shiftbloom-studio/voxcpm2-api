@@ -1,6 +1,18 @@
 # Changelog
 
-## 0.3.1 - unreleased
+## 0.3.2 - 2026-12-17
+
+### Changed
+- Relicensed under the MIT License.
+- Tested on Python 3.15; CI actions and the Tauri lockfile updated to their latest versions.
+- Releases start from a workflow button and keep their files on immutable releases.
+- The Tauri smoke build runs only on demand.
+
+### Fixed
+- The macOS build script fails when the embedded binary is missing.
+- Code quality findings from SonarQube resolved in the workflows, the Dockerfile and the UI.
+
+## 0.3.1 - 2026-11-25
 
 - PyPI releases now use trusted publishing (OIDC) with attestations instead of a stored API token.
 - `__version__` in both Python packages now matches the published version.
