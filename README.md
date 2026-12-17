@@ -75,6 +75,9 @@ cp .env.example .env
 docker compose up --build
 ```
 
+Compose publishes the port on `127.0.0.1` only. To reach the API from other machines, change the
+port mapping and set `VOXCPM2_API_KEY`.
+
 ## Backend Strategy
 
 The service keeps one API surface and swaps runtimes underneath it:
@@ -108,10 +111,26 @@ Important variables:
 - `VOXCPM2_LOCAL_FILES_ONLY`
 - `VOXCPM2_STARTUP_LOAD_MODEL`
 - `VOXCPM2_HF_ENDPOINT`
+- `VOXCPM2_API_HOST` (default `127.0.0.1`)
+- `VOXCPM2_API_KEY`
+- `VOXCPM2_AUDIO_DIRS`
 - `VOXCPM2_CORS_ORIGINS`
 - `VOXCPM2_NANOVLLM_DEVICES`
 
 See [`./.env.example`](./.env.example) for the full template.
+
+### Access and security
+
+- The server listens on `127.0.0.1` by default. Set `VOXCPM2_API_HOST=0.0.0.0` only together with
+  `VOXCPM2_API_KEY` or a proxy that handles access.
+- With `VOXCPM2_API_KEY` set, every `/v1/*` route needs `Authorization: Bearer <key>` or
+  `X-API-Key: <key>`. WebSocket clients that cannot send headers may add `?api_key=<key>`.
+  `/health`, `/api/status` and `/docs` stay open.
+- `prompt_audio_path` and `reference_audio_path` only read files inside the folders listed in
+  `VOXCPM2_AUDIO_DIRS`. Without it these fields are refused; send `*_audio_base64` instead.
+- Browsers may call the API from pages on `localhost`, `127.0.0.1`, `[::1]` and from the desktop
+  app. Add other sites with `VOXCPM2_CORS_ORIGINS` (comma-separated, or `*` for any). The same rule
+  is checked on `/v1/stream` WebSocket connections that send an `Origin`.
 
 ## API
 

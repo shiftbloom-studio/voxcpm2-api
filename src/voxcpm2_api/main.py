@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import hmac
+import re
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from pydantic import ValidationError
@@ -35,6 +37,25 @@ def _apply_synthesis_defaults(request: SynthesisRequest, settings: Settings) -> 
     return request.model_copy(update=updates)
 
 
+def _key_matches(expected: str, supplied: str | None) -> bool:
+    if not supplied:
+        return False
+    return hmac.compare_digest(expected.encode(), supplied.encode())
+
+
+def _supplied_key(headers, query_params=None) -> str | None:
+    key = headers.get("x-api-key")
+    if key:
+        return key
+    authorization = headers.get("authorization", "")
+    scheme, _, token = authorization.partition(" ")
+    if scheme.lower() == "bearer" and token:
+        return token.strip()
+    if query_params is not None:
+        return query_params.get("api_key")
+    return None
+
+
 def create_app(
     settings: Settings | None = None,
     orchestrator: RuntimeOrchestrator | None = None,
@@ -55,12 +76,34 @@ def create_app(
         finally:
             await runtime.close()
 
-    app = FastAPI(title=resolved_settings.api_title, lifespan=lifespan)
+    api_key = (
+        resolved_settings.api_key.get_secret_value() if resolved_settings.api_key else None
+    )
+    audio_dirs = resolved_settings.audio_dirs
     cors_origins = resolved_settings.cors_origins
+    cors_origin_regex = None if "*" in cors_origins else resolved_settings.cors_origin_regex
     allow_credentials = "*" not in cors_origins
+
+    def origin_allowed(origin: str | None) -> bool:
+        if origin is None or "*" in cors_origins or origin in cors_origins:
+            return True
+        return bool(cors_origin_regex and re.fullmatch(cors_origin_regex, origin))
+
+    async def require_api_key(request: Request) -> None:
+        if api_key and not _key_matches(api_key, _supplied_key(request.headers)):
+            raise HTTPException(
+                status_code=401,
+                detail="Missing or invalid API key",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+
+    protected = [Depends(require_api_key)]
+
+    app = FastAPI(title=resolved_settings.api_title, lifespan=lifespan)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=cors_origins,
+        allow_origin_regex=cors_origin_regex,
         allow_credentials=allow_credentials,
         allow_methods=["*"],
         allow_headers=["*"],
@@ -73,11 +116,11 @@ def create_app(
         snapshot = runtime.runtime_snapshot()
         return {"status": "ok", "runtime": snapshot.model_dump()}
 
-    @app.get("/v1/runtime", response_model=RuntimeResponse)
+    @app.get("/v1/runtime", response_model=RuntimeResponse, dependencies=protected)
     async def runtime() -> RuntimeResponse:
         return app.state.runtime.runtime_snapshot()
 
-    @app.post("/v1/speech", responses={503: {"model": ErrorEnvelope}})
+    @app.post("/v1/speech", responses={503: {"model": ErrorEnvelope}}, dependencies=protected)
     async def synthesize(request: SynthesisRequest):
         settings: Settings = app.state.settings
         request = _apply_synthesis_defaults(request, settings)
@@ -90,7 +133,7 @@ def create_app(
             )
 
         try:
-            assets = prepare_audio_assets(request)
+            assets = prepare_audio_assets(request, audio_dirs)
         except ValueError as exc:
             return JSONResponse(
                 status_code=422,
@@ -127,6 +170,15 @@ def create_app(
 
     @app.websocket("/v1/stream")
     async def websocket_stream(websocket: WebSocket) -> None:
+        # Browsers do not apply CORS to WebSockets, so check the Origin here.
+        if not origin_allowed(websocket.headers.get("origin")):
+            await websocket.close(code=1008)
+            return
+        if api_key and not _key_matches(
+            api_key, _supplied_key(websocket.headers, websocket.query_params)
+        ):
+            await websocket.close(code=1008)
+            return
         await websocket.accept()
         disconnected = False
         try:
@@ -134,7 +186,7 @@ def create_app(
             request = StreamingSynthesisRequest.model_validate(payload)
             request = _apply_synthesis_defaults(request, app.state.settings)
             try:
-                assets = prepare_audio_assets(request)
+                assets = prepare_audio_assets(request, audio_dirs)
             except ValueError as exc:
                 await websocket.send_json(
                     {"type": "error", "error": "validation_error", "detail": str(exc)}
@@ -189,7 +241,7 @@ def create_app(
                 except RuntimeError:
                     pass
 
-    @app.get("/v1/asr/status")
+    @app.get("/v1/asr/status", dependencies=protected)
     async def asr_status() -> dict[str, object]:
         return {"available": app.state.asr is not None}
 
@@ -197,6 +249,7 @@ def create_app(
         "/v1/transcribe",
         response_model=TranscribeResponse,
         responses={503: {"model": ErrorEnvelope}},
+        dependencies=protected,
     )
     async def transcribe(request: TranscribeRequest):
         asr: ASRService | None = app.state.asr

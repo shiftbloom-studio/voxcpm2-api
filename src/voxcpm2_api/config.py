@@ -1,10 +1,25 @@
 from __future__ import annotations
 
 from functools import lru_cache
-from typing import Literal
+import json
+from typing import Annotated, Literal
 
-from pydantic import Field, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import Field, SecretStr, field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+
+# Browser pages served from this machine and the Tauri desktop client.
+LOCAL_ORIGIN_REGEX = (
+    r"^(https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?"
+    r"|tauri://localhost|https?://tauri\.localhost)$"
+)
+
+
+def _split_list(value: str) -> list[str]:
+    """Accept a JSON list (``["a", "b"]``) or a comma-separated string (``a,b``)."""
+    if value.lstrip().startswith("["):
+        return [str(item).strip() for item in json.loads(value) if str(item).strip()]
+    return [item.strip() for item in value.split(",") if item.strip()]
 
 
 def _cuda_available() -> bool:
@@ -25,9 +40,12 @@ class Settings(BaseSettings):
     )
 
     api_title: str = "VoxCPM2 Service"
-    api_host: str = "0.0.0.0"
+    api_host: str = "127.0.0.1"
     api_port: int = 8000
-    cors_origins: list[str] = Field(default_factory=lambda: ["*"])
+    api_key: SecretStr | None = None
+    cors_origins: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    cors_origin_regex: str | None = LOCAL_ORIGIN_REGEX
+    audio_dirs: Annotated[list[str], NoDecode] = Field(default_factory=list)
 
     model_id: str = "openbmb/VoxCPM2"
     model_path: str | None = None
@@ -57,14 +75,14 @@ class Settings(BaseSettings):
     nanovllm_max_model_len: int = 4096
     nanovllm_gpu_memory_utilization: float = 0.95
 
-    @field_validator("cors_origins", mode="before")
+    @field_validator("cors_origins", "audio_dirs", mode="before")
     @classmethod
-    def parse_cors_origins(cls, value: str | list[str]) -> list[str]:
+    def parse_str_list(cls, value: str | list[str]) -> list[str]:
         if isinstance(value, list):
             return value
         if not value:
-            return ["*"]
-        return [item.strip() for item in value.split(",") if item.strip()]
+            return []
+        return _split_list(value)
 
     @field_validator("nanovllm_devices", mode="before")
     @classmethod
