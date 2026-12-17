@@ -17,7 +17,7 @@ Production-ready FastAPI and WebSocket service for [VoxCPM2](https://huggingface
 
 ## Release Artifacts
 
-Every tagged release publishes three separate artifact families:
+Every tagged release publishes these artifacts (API wheel, compatibility wheel, macOS API bundle, and the desktop app as ZIP and DMG):
 
 - `voxcpm2_api-<version>-py3-none-any.whl`
   The API package with FastAPI, WebSocket endpoints, Docker support, and the built-in compatibility layer.
@@ -31,6 +31,8 @@ Every tagged release publishes three separate artifact families:
   The drag-and-drop macOS installer for the desktop client.
 
 ## Installation
+
+Python 3.10 or newer is required. Optional extras: `voxcpm` (official backend), `nanovllm` (Linux CUDA), `asr` (`/v1/transcribe` via faster-whisper), `all`, and `dev` (tests and packaging).
 
 ### From PyPI
 
@@ -177,6 +179,8 @@ Example payload:
 
 ### Transcription
 
+Needs the `asr` extra (`pip install "voxcpm2-api[asr]"`). `GET /v1/asr/status` reports whether it is available; without it, `/v1/transcribe` answers 503.
+
 ```bash
 curl -X POST http://localhost:8000/v1/transcribe \
   -H 'Content-Type: application/json' \
@@ -221,6 +225,8 @@ model and does not require CUDA or a GPU.
 - `tests/test_app.py` - uses a `FakeRuntime`; no model, no network
 - `tests/test_audio.py` - pure audio helpers; no model, no network
 - `tests/test_hardware.py` - mocks the hardware probe; no model, no network
+- `tests/test_cli.py` - CLI startup behaviour; no model, no network
+- `tests/test_voxcpm_backend.py` - the `voxcpm` backend against a fake module; no model, no network
 - `tests/test_compat.py` - needs `torch` installed (`pytest.importorskip("torch")`)
   but runs on CPU; it is skipped automatically when torch is absent
 
