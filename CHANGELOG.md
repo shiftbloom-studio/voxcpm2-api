@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.3.3 - 2026-12-17
+
+### Security
+- `prompt_audio_path` and `reference_audio_path` only read files inside `VOXCPM2_AUDIO_DIRS`
+  (resolved, so `..` and symlinks cannot leave them). Without that setting the fields are refused.
+  Before, a request could make the server read any audio file it had access to.
+- The server listens on `127.0.0.1` by default instead of `0.0.0.0`. The Docker image still listens
+  on all interfaces inside the container; Compose publishes the port on `127.0.0.1` only.
+- Optional API key (`VOXCPM2_API_KEY`) for all `/v1/*` routes.
+- Browser access is limited to local pages and the desktop app by default instead of every site;
+  `VOXCPM2_CORS_ORIGINS` adds others. WebSocket connections are checked against the same list.
+
+### Changed
+- `VOXCPM2_CORS_ORIGINS` accepts a comma-separated list as well as a JSON list.
+- Requires `pydantic-settings>=2.7`.
+
 ## 0.3.2 - 2026-12-17
 
 ### Changed
