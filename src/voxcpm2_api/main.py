@@ -185,6 +185,15 @@ def create_app(
             payload = await websocket.receive_json()
             request = StreamingSynthesisRequest.model_validate(payload)
             request = _apply_synthesis_defaults(request, app.state.settings)
+            if len(request.text) > app.state.settings.max_text_chars:
+                await websocket.send_json(
+                    {
+                        "type": "error",
+                        "error": "validation_error",
+                        "detail": "text exceeds configured limit",
+                    }
+                )
+                return
             try:
                 assets = prepare_audio_assets(request, audio_dirs)
             except ValueError as exc:
