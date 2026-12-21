@@ -13,6 +13,10 @@
   `VOXCPM2_CORS_ORIGINS` adds others. WebSocket connections are checked against the same list.
 - `/v1/stream` applies `VOXCPM2_MAX_TEXT_CHARS` like `/v1/speech` does. Before, a lower limit was
   ignored there and only the built-in maximum of 4000 characters applied.
+- `inference_timesteps` and `prompt_text` have limits on `/v1/speech` and `/v1/stream`:
+  `VOXCPM2_MAX_INFERENCE_TIMESTEPS` (default 100) and `VOXCPM2_MAX_PROMPT_TEXT_CHARS` (default 4000).
+- A client that disconnects during `/v1/stream` no longer leaves a blocked thread and an open
+  model generator behind on the `voxcpm` backend.
 
 ### Changed
 - `VOXCPM2_CORS_ORIGINS` accepts a comma-separated list as well as a JSON list.

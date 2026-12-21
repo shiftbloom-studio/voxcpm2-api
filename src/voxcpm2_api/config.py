@@ -68,6 +68,8 @@ class Settings(BaseSettings):
     default_retry_badcase: bool = True
     sample_rate_fallback: int = 48000
     max_text_chars: int = 4000
+    max_prompt_text_chars: int = Field(default=4000, ge=1)
+    max_inference_timesteps: int = Field(default=100, ge=1)
 
     nanovllm_devices: list[int] = Field(default_factory=lambda: [0])
     nanovllm_max_num_batched_tokens: int = 8192

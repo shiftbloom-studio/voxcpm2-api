@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 from fastapi.testclient import TestClient
 
 from voxcpm2_api.config import Settings
@@ -107,3 +108,28 @@ def test_websocket_stream_enforces_configured_text_limit() -> None:
         "error": "validation_error",
         "detail": "text exceeds configured limit",
     }
+
+
+@pytest.mark.parametrize(
+    ("extra", "field"),
+    [
+        ({"prompt_text": "too long"}, "prompt_text"),
+        ({"inference_timesteps": 6}, "inference_timesteps"),
+    ],
+)
+def test_request_limits_apply_to_both_endpoints(extra: dict, field: str) -> None:
+    settings = Settings(max_prompt_text_chars=5, max_inference_timesteps=5)
+    payload = {"text": "hello", **extra}
+    with TestClient(create_app(settings=settings, orchestrator=FakeRuntime())) as client:
+        response = client.post("/v1/speech", json=payload)
+        with client.websocket_connect("/v1/stream") as websocket:
+            websocket.send_json(payload)
+            message = websocket.receive_json()
+        # The default step count is lowered to the limit instead of being refused.
+        within_limits = client.post("/v1/speech", json={"text": "hello"})
+
+    detail = f"{field} exceeds configured limit"
+    assert response.status_code == 422
+    assert response.json() == {"error": "validation_error", "detail": detail}
+    assert message == {"type": "error", "error": "validation_error", "detail": detail}
+    assert within_limits.status_code == 200

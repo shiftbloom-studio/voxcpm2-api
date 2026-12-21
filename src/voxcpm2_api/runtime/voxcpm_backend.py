@@ -6,6 +6,7 @@ import logging
 import platform
 import threading
 import time
+from contextlib import closing
 from typing import AsyncIterator
 
 import numpy as np
@@ -105,26 +106,29 @@ class VoxCPMBackend(SynthesisBackend):
         loop = asyncio.get_running_loop()
         queue: asyncio.Queue[StreamChunk | Exception | None] = asyncio.Queue(maxsize=4)
         kwargs = self._build_generation_kwargs(request, assets)
+        cancelled = threading.Event()
 
         logger.info("streaming start - text=%d chars", len(request.text))
 
         def _worker() -> None:
             try:
                 t0 = time.perf_counter()
-                for sequence, chunk in enumerate(
-                    model.generate_streaming(**kwargs)
-                ):
-                    elapsed = time.perf_counter() - t0
-                    logger.info("stream chunk %d at %.2fs", sequence, elapsed)
-                    payload = StreamChunk(
-                        backend=self.name,
-                        device=self._detect_device(model),
-                        sample_rate=self._detect_sample_rate(model),
-                        sequence=sequence,
-                        waveform=to_numpy_audio(chunk),
-                    )
-                    future = asyncio.run_coroutine_threadsafe(queue.put(payload), loop)
-                    future.result()
+                with closing(model.generate_streaming(**kwargs)) as chunks:
+                    for sequence, chunk in enumerate(chunks):
+                        if cancelled.is_set():
+                            logger.info("streaming cancelled - client went away")
+                            return
+                        elapsed = time.perf_counter() - t0
+                        logger.info("stream chunk %d at %.2fs", sequence, elapsed)
+                        payload = StreamChunk(
+                            backend=self.name,
+                            device=self._detect_device(model),
+                            sample_rate=self._detect_sample_rate(model),
+                            sequence=sequence,
+                            waveform=to_numpy_audio(chunk),
+                        )
+                        future = asyncio.run_coroutine_threadsafe(queue.put(payload), loop)
+                        future.result()
                 total = time.perf_counter() - t0
                 logger.info("streaming done - %.2fs total", total)
                 future = asyncio.run_coroutine_threadsafe(queue.put(None), loop)
@@ -135,13 +139,20 @@ class VoxCPMBackend(SynthesisBackend):
 
         threading.Thread(target=_worker, daemon=True).start()
 
-        while True:
-            item = await queue.get()
-            if item is None:
-                break
-            if isinstance(item, Exception):
-                raise item
-            yield item
+        try:
+            while True:
+                item = await queue.get()
+                if item is None:
+                    break
+                if isinstance(item, Exception):
+                    raise item
+                yield item
+        finally:
+            # The worker may be blocked on a full queue. Emptying it lets that put
+            # finish, and the worker then sees the flag and stops.
+            cancelled.set()
+            while not queue.empty():
+                queue.get_nowait()
 
     async def _ensure_model(self):
         if self._model is not None:
