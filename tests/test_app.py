@@ -93,3 +93,17 @@ def test_websocket_stream() -> None:
     assert started["type"] == "session.started"
     assert chunk["type"] == "audio.chunk"
     assert completed["type"] == "audio.completed"
+
+
+def test_websocket_stream_enforces_configured_text_limit() -> None:
+    app = create_app(settings=Settings(max_text_chars=5), orchestrator=FakeRuntime())
+    with TestClient(app) as client:
+        with client.websocket_connect("/v1/stream") as websocket:
+            websocket.send_json({"text": "too long"})
+            message = websocket.receive_json()
+
+    assert message == {
+        "type": "error",
+        "error": "validation_error",
+        "detail": "text exceeds configured limit",
+    }

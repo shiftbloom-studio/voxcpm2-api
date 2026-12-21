@@ -11,6 +11,8 @@
 - Optional API key (`VOXCPM2_API_KEY`) for all `/v1/*` routes.
 - Browser access is limited to local pages and the desktop app by default instead of every site;
   `VOXCPM2_CORS_ORIGINS` adds others. WebSocket connections are checked against the same list.
+- `/v1/stream` applies `VOXCPM2_MAX_TEXT_CHARS` like `/v1/speech` does. Before, a lower limit was
+  ignored there and only the built-in maximum of 4000 characters applied.
 
 ### Changed
 - `VOXCPM2_CORS_ORIGINS` accepts a comma-separated list as well as a JSON list.
