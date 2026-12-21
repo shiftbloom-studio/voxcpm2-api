@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hmac
 import re
-from contextlib import asynccontextmanager
+from contextlib import aclosing, asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
@@ -32,9 +32,23 @@ def _apply_synthesis_defaults(request: SynthesisRequest, settings: Settings) -> 
         updates["language"] = settings.default_language
     if "response_format" not in request.model_fields_set:
         updates["response_format"] = settings.default_response_format
+    if "inference_timesteps" not in request.model_fields_set:
+        updates["inference_timesteps"] = min(
+            request.inference_timesteps, settings.max_inference_timesteps
+        )
     if not updates:
         return request
     return request.model_copy(update=updates)
+
+
+def _limit_error(request: SynthesisRequest, settings: Settings) -> str | None:
+    if len(request.text) > settings.max_text_chars:
+        return "text exceeds configured limit"
+    if len(request.prompt_text or "") > settings.max_prompt_text_chars:
+        return "prompt_text exceeds configured limit"
+    if request.inference_timesteps > settings.max_inference_timesteps:
+        return "inference_timesteps exceeds configured limit"
+    return None
 
 
 def _key_matches(expected: str, supplied: str | None) -> bool:
@@ -124,12 +138,11 @@ def create_app(
     async def synthesize(request: SynthesisRequest):
         settings: Settings = app.state.settings
         request = _apply_synthesis_defaults(request, settings)
-        if len(request.text) > settings.max_text_chars:
+        limit_error = _limit_error(request, settings)
+        if limit_error:
             return JSONResponse(
                 status_code=422,
-                content=ErrorEnvelope(
-                    error="validation_error", detail="text exceeds configured limit"
-                ).model_dump(),
+                content=ErrorEnvelope(error="validation_error", detail=limit_error).model_dump(),
             )
 
         try:
@@ -185,13 +198,10 @@ def create_app(
             payload = await websocket.receive_json()
             request = StreamingSynthesisRequest.model_validate(payload)
             request = _apply_synthesis_defaults(request, app.state.settings)
-            if len(request.text) > app.state.settings.max_text_chars:
+            limit_error = _limit_error(request, app.state.settings)
+            if limit_error:
                 await websocket.send_json(
-                    {
-                        "type": "error",
-                        "error": "validation_error",
-                        "detail": "text exceeds configured limit",
-                    }
+                    {"type": "error", "error": "validation_error", "detail": limit_error}
                 )
                 return
             try:
@@ -210,22 +220,24 @@ def create_app(
                         "model_source": runtime_snapshot.model_source,
                     }
                 )
-                async for chunk in app.state.runtime.stream(request, assets):
-                    await websocket.send_json(
-                        {
-                            "type": "audio.chunk",
-                            "sequence": chunk.sequence,
-                            "backend": chunk.backend,
-                            "device": chunk.device,
-                            "sample_rate": chunk.sample_rate,
-                            "chunk_format": request.chunk_format,
-                            "audio_base64": waveform_chunk_to_base64(
-                                chunk.waveform,
-                                request.chunk_format,
-                                chunk.sample_rate,
-                            ),
-                        }
-                    )
+                # Close the stream right away when the client disconnects.
+                async with aclosing(app.state.runtime.stream(request, assets)) as chunks:
+                    async for chunk in chunks:
+                        await websocket.send_json(
+                            {
+                                "type": "audio.chunk",
+                                "sequence": chunk.sequence,
+                                "backend": chunk.backend,
+                                "device": chunk.device,
+                                "sample_rate": chunk.sample_rate,
+                                "chunk_format": request.chunk_format,
+                                "audio_base64": waveform_chunk_to_base64(
+                                    chunk.waveform,
+                                    request.chunk_format,
+                                    chunk.sample_rate,
+                                ),
+                            }
+                        )
                 await websocket.send_json({"type": "audio.completed"})
             finally:
                 assets.cleanup()

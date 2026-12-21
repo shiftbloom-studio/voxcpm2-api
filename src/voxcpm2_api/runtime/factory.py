@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import AsyncIterator
+from contextlib import aclosing
 
 from voxcpm2_api.compat import apply_torch_compat_patches
 from voxcpm2_api.config import Settings
@@ -65,8 +66,9 @@ class RuntimeOrchestrator:
         assets: PreparedAudioAssets,
     ) -> AsyncIterator[StreamChunk]:
         backend = self._select_backend(request)
-        async for chunk in backend.stream(request, assets):
-            yield chunk
+        async with aclosing(backend.stream(request, assets)) as chunks:
+            async for chunk in chunks:
+                yield chunk
 
     def _select_backend(self, request: SynthesisRequest) -> SynthesisBackend:
         requested = self._settings.prefer_backend

@@ -115,6 +115,9 @@ Important variables:
 - `VOXCPM2_API_KEY`
 - `VOXCPM2_AUDIO_DIRS`
 - `VOXCPM2_CORS_ORIGINS`
+- `VOXCPM2_MAX_TEXT_CHARS` (default and maximum `4000`)
+- `VOXCPM2_MAX_PROMPT_TEXT_CHARS` (default `4000`)
+- `VOXCPM2_MAX_INFERENCE_TIMESTEPS` (default `100`)
 - `VOXCPM2_NANOVLLM_DEVICES`
 
 See [`./.env.example`](./.env.example) for the full template.
