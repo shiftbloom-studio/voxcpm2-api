@@ -30,12 +30,19 @@ def prepare_audio_assets(
         reference_audio_path=_resolve_allowed_path(request.reference_audio_path, audio_dirs),
     )
 
-    if request.prompt_audio_base64:
-        assets.prompt_audio_path = _write_temp_wav(request.prompt_audio_base64, assets.temp_paths)
-    if request.reference_audio_base64:
-        assets.reference_audio_path = _write_temp_wav(
-            request.reference_audio_base64, assets.temp_paths
-        )
+    try:
+        if request.prompt_audio_base64:
+            assets.prompt_audio_path = _write_temp_wav(
+                request.prompt_audio_base64, assets.temp_paths
+            )
+        if request.reference_audio_base64:
+            assets.reference_audio_path = _write_temp_wav(
+                request.reference_audio_base64, assets.temp_paths
+            )
+    except BaseException:
+        # The caller never gets the assets, so it cannot clean them up.
+        assets.cleanup()
+        raise
     return assets
 
 
@@ -73,11 +80,8 @@ def _write_temp_wav(raw_base64: str, temp_paths: list[Path]) -> str:
             f"Decoded audio exceeds the maximum allowed size of {_MAX_AUDIO_BYTES} bytes"
         )
     temp_file = tempfile.NamedTemporaryFile(delete=False, suffix=".wav")
-    try:
+    # Register the file before writing, so a failed write is cleaned up as well.
+    temp_paths.append(Path(temp_file.name))
+    with temp_file:
         temp_file.write(payload)
-        temp_file.flush()
-    finally:
-        temp_file.close()
-    temp_path = Path(temp_file.name)
-    temp_paths.append(temp_path)
-    return str(temp_path)
+    return temp_file.name
