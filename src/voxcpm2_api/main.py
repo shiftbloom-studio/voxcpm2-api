@@ -4,13 +4,22 @@ import hmac
 import re
 from contextlib import aclosing, asynccontextmanager
 
-from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import (
+    APIRouter,
+    Depends,
+    FastAPI,
+    HTTPException,
+    Request,
+    WebSocket,
+    WebSocketDisconnect,
+)
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from pydantic import ValidationError
 
 from voxcpm2_api.audio import waveform_chunk_to_base64, waveform_to_base64, waveform_to_wav_bytes
 from voxcpm2_api.config import Settings, get_settings
+from voxcpm2_api.limits import PayloadTooLargeError, base64_json_size, limited_body_route
 from voxcpm2_api.runtime.factory import RuntimeOrchestrator, configure_environment
 from voxcpm2_api.asr import ASRService, is_available as asr_is_available
 from voxcpm2_api.schemas import (
@@ -266,13 +275,32 @@ def create_app(
     async def asr_status() -> dict[str, object]:
         return {"available": app.state.asr is not None}
 
-    @app.post(
-        "/v1/transcribe",
-        response_model=TranscribeResponse,
-        responses={503: {"model": ErrorEnvelope}},
+    max_transcribe_bytes = resolved_settings.max_transcribe_audio_mb * 1024 * 1024
+    transcribe_too_large = (
+        f"Audio exceeds the limit of {resolved_settings.max_transcribe_audio_mb} MB"
+    )
+    transcribe_router = APIRouter(
+        route_class=limited_body_route(
+            base64_json_size(max_transcribe_bytes), transcribe_too_large
+        ),
         dependencies=protected,
     )
+
+    @app.exception_handler(PayloadTooLargeError)
+    async def payload_too_large(_: Request, exc: PayloadTooLargeError) -> JSONResponse:
+        return JSONResponse(
+            status_code=exc.status_code,
+            content=ErrorEnvelope(error="payload_too_large", detail=exc.detail).model_dump(),
+        )
+
+    @transcribe_router.post(
+        "/v1/transcribe",
+        response_model=TranscribeResponse,
+        responses={413: {"model": ErrorEnvelope}, 503: {"model": ErrorEnvelope}},
+    )
     async def transcribe(request: TranscribeRequest):
+        if len(request.audio_base64) * 3 // 4 - 2 > max_transcribe_bytes:
+            raise PayloadTooLargeError(transcribe_too_large)
         asr: ASRService | None = app.state.asr
         if asr is None:
             return JSONResponse(
@@ -299,6 +327,8 @@ def create_app(
                 TranscribeSegment(start=s.start, end=s.end, text=s.text) for s in result.segments
             ],
         )
+
+    app.include_router(transcribe_router)
 
     return app
 

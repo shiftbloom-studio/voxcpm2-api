@@ -118,6 +118,7 @@ Important variables:
 - `VOXCPM2_MAX_TEXT_CHARS` (default and maximum `4000`)
 - `VOXCPM2_MAX_PROMPT_TEXT_CHARS` (default `4000`)
 - `VOXCPM2_MAX_INFERENCE_TIMESTEPS` (default `100`)
+- `VOXCPM2_MAX_TRANSCRIBE_AUDIO_MB` (default `256`)
 - `VOXCPM2_NANOVLLM_DEVICES`
 
 See [`./.env.example`](./.env.example) for the full template.
@@ -208,6 +209,10 @@ curl -X POST http://localhost:8000/v1/transcribe \
   -H 'Content-Type: application/json' \
   -d '{"audio_base64":"<wav-as-base64>"}'
 ```
+
+Audio files may have up to 256 MB (`VOXCPM2_MAX_TRANSCRIBE_AUDIO_MB`). That is about 2 h 20 min of 16 kHz
+mono WAV, 23 min of 48 kHz stereo WAV or 4 h 40 min of 128 kbit/s MP3. Larger files get a 413. The server
+holds the whole file in memory: a request at the default limit needs about 1.5 GB, a higher limit more.
 
 ## Desktop Client
 
