@@ -15,6 +15,8 @@
   ignored there and only the built-in maximum of 4000 characters applied.
 - `inference_timesteps` and `prompt_text` have limits on `/v1/speech` and `/v1/stream`:
   `VOXCPM2_MAX_INFERENCE_TIMESTEPS` (default 100) and `VOXCPM2_MAX_PROMPT_TEXT_CHARS` (default 4000).
+- `/v1/transcribe` accepts audio up to `VOXCPM2_MAX_TRANSCRIBE_AUDIO_MB` (default 256) and answers 413
+  above that.
 - A client that disconnects during `/v1/stream` no longer leaves a blocked thread and an open
   model generator behind on the `voxcpm` backend.
 - Temporary audio files are always removed, also when a request is refused or fails.

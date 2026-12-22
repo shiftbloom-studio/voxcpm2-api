@@ -70,6 +70,7 @@ class Settings(BaseSettings):
     max_text_chars: int = 4000
     max_prompt_text_chars: int = Field(default=4000, ge=1)
     max_inference_timesteps: int = Field(default=100, ge=1)
+    max_transcribe_audio_mb: int = Field(default=256, ge=1)
 
     nanovllm_devices: list[int] = Field(default_factory=lambda: [0])
     nanovllm_max_num_batched_tokens: int = 8192
