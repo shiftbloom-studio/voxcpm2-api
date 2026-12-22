@@ -82,11 +82,13 @@ class ASRService:
 
         def _run() -> TranscriptionResult:
             # Write audio to a temp file – faster-whisper needs a file path
-            with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
-                tmp_path = Path(tmp.name)
-                tmp.write(decode_base64_audio(audio_base64))
+            payload = decode_base64_audio(audio_base64)
+            tmp = tempfile.NamedTemporaryFile(suffix=".wav", delete=False)
+            tmp_path = Path(tmp.name)
 
             try:
+                with tmp:
+                    tmp.write(payload)
                 segments_iter, info = model.transcribe(
                     str(tmp_path),
                     language=language,

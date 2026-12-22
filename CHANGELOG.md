@@ -17,6 +17,7 @@
   `VOXCPM2_MAX_INFERENCE_TIMESTEPS` (default 100) and `VOXCPM2_MAX_PROMPT_TEXT_CHARS` (default 4000).
 - A client that disconnects during `/v1/stream` no longer leaves a blocked thread and an open
   model generator behind on the `voxcpm` backend.
+- Temporary audio files are always removed, also when a request is refused or fails.
 
 ### Changed
 - `VOXCPM2_CORS_ORIGINS` accepts a comma-separated list as well as a JSON list.
