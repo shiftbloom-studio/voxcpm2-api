@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- `POST /v1/audio/speech` in the shape of the OpenAI API, so OpenAI clients work after changing the
+  base URL. Formats: `mp3` (default), `opus`, `flac`, `wav` and `pcm`.
+
+### Changed
+- New dependency: `soundfile` (BSD-3-Clause). Its wheels bundle libsndfile and LAME (both LGPL).
+
 ## 0.3.3 - 2026-12-17
 
 ### Security
