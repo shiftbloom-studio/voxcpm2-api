@@ -1,20 +1,39 @@
 from __future__ import annotations
 
+import asyncio
 import hmac
 import re
 from contextlib import aclosing, asynccontextmanager
 
-from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import (
+    APIRouter,
+    Depends,
+    FastAPI,
+    HTTPException,
+    Request,
+    WebSocket,
+    WebSocketDisconnect,
+)
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from pydantic import ValidationError
 
-from voxcpm2_api.audio import waveform_chunk_to_base64, waveform_to_base64, waveform_to_wav_bytes
+from voxcpm2_api.audio import (
+    SPEECH_MEDIA_TYPES,
+    EncoderUnavailableError,
+    encode_speech,
+    ensure_encoder,
+    waveform_chunk_to_base64,
+    waveform_to_base64,
+    waveform_to_wav_bytes,
+)
 from voxcpm2_api.config import Settings, get_settings
+from voxcpm2_api.openai_compat import OpenAIRoute, openai_error
 from voxcpm2_api.runtime.factory import RuntimeOrchestrator, configure_environment
 from voxcpm2_api.asr import ASRService, is_available as asr_is_available
 from voxcpm2_api.schemas import (
     ErrorEnvelope,
+    OpenAISpeechRequest,
     RuntimeResponse,
     StreamingSynthesisRequest,
     SynthesisRequest,
@@ -41,14 +60,20 @@ def _apply_synthesis_defaults(request: SynthesisRequest, settings: Settings) -> 
     return request.model_copy(update=updates)
 
 
-def _limit_error(request: SynthesisRequest, settings: Settings) -> str | None:
+def _exceeded_limit(request: SynthesisRequest, settings: Settings) -> str | None:
+    """Return the name of the first field above its configured limit."""
     if len(request.text) > settings.max_text_chars:
-        return "text exceeds configured limit"
+        return "text"
     if len(request.prompt_text or "") > settings.max_prompt_text_chars:
-        return "prompt_text exceeds configured limit"
+        return "prompt_text"
     if request.inference_timesteps > settings.max_inference_timesteps:
-        return "inference_timesteps exceeds configured limit"
+        return "inference_timesteps"
     return None
+
+
+def _limit_error(request: SynthesisRequest, settings: Settings) -> str | None:
+    field = _exceeded_limit(request, settings)
+    return f"{field} exceeds configured limit" if field else None
 
 
 def _key_matches(expected: str, supplied: str | None) -> bool:
@@ -180,6 +205,51 @@ def create_app(
                 "X-VoxCPM-Sample-Rate": str(result.sample_rate),
             },
         )
+
+    openai_router = APIRouter(route_class=OpenAIRoute, dependencies=protected)
+
+    @openai_router.post(
+        "/v1/audio/speech",
+        response_class=Response,
+        responses={
+            200: {
+                "content": {media_type: {} for media_type in SPEECH_MEDIA_TYPES.values()},
+                "description": "The complete clip in the requested format.",
+            }
+        },
+    )
+    async def openai_speech(body: OpenAISpeechRequest) -> Response:
+        settings: Settings = app.state.settings
+        request = _apply_synthesis_defaults(body.to_synthesis_request(), settings)
+        field = _exceeded_limit(request, settings)
+        if field:
+            param = "input" if field == "text" else field
+            return openai_error(
+                400, f"{param} exceeds configured limit", param=param, code="invalid_value"
+            )
+
+        try:
+            ensure_encoder(body.response_format)
+            assets = prepare_audio_assets(request, audio_dirs)
+        except ValueError as exc:
+            return openai_error(400, str(exc), code="invalid_value")
+        except EncoderUnavailableError as exc:
+            return openai_error(
+                500, str(exc), param="response_format", code="encoder_unavailable"
+            )
+        try:
+            result = await app.state.runtime.synthesize(request, assets)
+        except RuntimeError as exc:
+            return openai_error(503, str(exc), code="runtime_unavailable")
+        finally:
+            assets.cleanup()
+
+        content = await asyncio.to_thread(
+            encode_speech, result.waveform, result.sample_rate, body.response_format
+        )
+        return Response(content=content, media_type=SPEECH_MEDIA_TYPES[body.response_format])
+
+    app.include_router(openai_router)
 
     @app.websocket("/v1/stream")
     async def websocket_stream(websocket: WebSocket) -> None:

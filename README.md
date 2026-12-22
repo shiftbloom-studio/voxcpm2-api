@@ -8,6 +8,7 @@
 Production-ready FastAPI and WebSocket service for [VoxCPM2](https://huggingface.co/openbmb/VoxCPM2), grown in the open - deploy it anywhere, fork it, improve it:
 
 - REST synthesis via `/v1/speech`
+- OpenAI-compatible synthesis via `/v1/audio/speech`
 - streaming synthesis via `/v1/stream`
 - optional transcription via `/v1/transcribe`
 - Linux CUDA auto-selection for `nano-vllm-voxcpm`
@@ -182,6 +183,51 @@ Prompt continuation:
 }
 ```
 
+### OpenAI-compatible speech
+
+`POST /v1/audio/speech` takes the request of OpenAI's speech API. Point an existing client at this server
+by changing the base URL:
+
+```python
+from openai import OpenAI
+
+client = OpenAI(base_url="http://localhost:8000/v1", api_key="<VOXCPM2_API_KEY, or any text if unset>")
+speech = client.audio.speech.create(
+    model="voxcpm2",
+    voice="default",
+    input="Hello from VoxCPM2",
+)
+speech.write_to_file("out.mp3")
+```
+
+| Field | What happens |
+| --- | --- |
+| `input` | The text to speak. The limits of `/v1/speech` apply (at most 4000 characters). |
+| `response_format` | `mp3` (default), `opus` (in Ogg), `flac`, `wav`, or `pcm` (16-bit mono at 24 kHz). `aac` is refused. |
+| `speed` | Only `1.0`. Other values are refused. |
+| `stream_format` | Only `audio`. `sse` is refused. The clip is sent once it is complete; use `/v1/stream` for live chunks. |
+| `model`, `voice`, `instructions` | Accepted and ignored. A voice name does not select a voice; send reference audio for that. |
+| Other fields OpenAI may add | Ignored. |
+
+The VoxCPM2 settings of `/v1/speech` work as extra fields: `language`, `prompt_text`, `prompt_audio_*`,
+`reference_audio_*`, `cfg_value`, `inference_timesteps`, `normalize_text`, `denoise_conditioning_audio`
+and `retry_badcase`. The key check and the `VOXCPM2_AUDIO_DIRS` rule are the same. To use your own voice:
+
+```python
+import base64
+
+voice = base64.b64encode(open("voice.wav", "rb").read()).decode()
+speech = client.audio.speech.create(
+    model="voxcpm2",
+    voice="default",
+    input="Hello in my own voice",
+    extra_body={"reference_audio_base64": voice},
+)
+```
+
+Errors use OpenAI's shape, `{"error": {"message", "type", "param", "code"}}`: 400 for an invalid request,
+401 for a missing or wrong key, 503 when no backend can run.
+
 ### Streaming
 
 Connect to `/v1/stream`, send one JSON request, then read:
@@ -245,6 +291,7 @@ The default `pytest` run stays **offline**: it does not download the VoxCPM2
 model and does not require CUDA or a GPU.
 
 - `tests/test_app.py` - uses a `FakeRuntime`; no model, no network
+- `tests/test_openai_speech.py` - the OpenAI-compatible route on the `FakeRuntime`; no model, no network
 - `tests/test_audio.py` - pure audio helpers; no model, no network
 - `tests/test_hardware.py` - mocks the hardware probe; no model, no network
 - `tests/test_cli.py` - CLI startup behaviour; no model, no network
