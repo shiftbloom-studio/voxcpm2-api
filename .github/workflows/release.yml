@@ -175,7 +175,11 @@ jobs:
               exit 0
             fi
           else
-            gh release create "$RELEASE_TAG" --draft --generate-notes --title "$RELEASE_TAG" --target "$TARGET_SHA"
+            # GitHub lists the merged pull requests; the maintainer's own name is left out.
+            gh api "repos/$GH_REPO/releases/generate-notes" \
+              -f tag_name="$RELEASE_TAG" -f target_commitish="$TARGET_SHA" --jq .body |
+              sed 's/ by @fabianzimber in / in /' > release-notes.md
+            gh release create "$RELEASE_TAG" --draft --notes-file release-notes.md --title "$RELEASE_TAG" --target "$TARGET_SHA"
           fi
           gh release upload "$RELEASE_TAG" dist/* --clobber
           gh release edit "$RELEASE_TAG" --draft=false --latest
